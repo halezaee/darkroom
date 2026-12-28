@@ -1,0 +1,3 @@
+com.halezaee.filmlab:mipmap/ic_launcher = 0x7f010000
+com.halezaee.filmlab:string/app_name = 0x7f020000
+com.halezaee.filmlab:style/AppTheme = 0x7f030000
