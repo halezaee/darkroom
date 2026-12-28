@@ -2,7 +2,7 @@
 
 On-device film photo editor for Android. Everything runs on the phone in a WebGL develop engine; nothing is uploaded.
 
-**Download:** [latest APK](https://github.com/halezaee/darkroom/releases/latest/download/DarkRoom.apk)
+**Download:** [latest APK](https://github.com/halezaee/darkroom/raw/main/DarkRoom.apk)
 
 ## Features
 - 43 film looks: Cinema, Fuji, Kodak, Food, Dreamy, Sunny, Flash, Spares, plus your own presets (Mine)
