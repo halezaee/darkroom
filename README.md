@@ -10,6 +10,7 @@ On-device film photo editor for Android. Everything runs on the phone in a WebGL
 - Light Leak: old-camera light streaks in six colours (Amber, Red, Rose, Prism, Sun, Cool), with amount, position, width and edge
 - Masks: Linear, Radial and Brush, up to 4 per photo
 - Edit up to 9 photos at once, apply to all, save all, drafts
+- Autosave: the session is saved as you edit and restored on the next launch; if Android kills the renderer or drops graphics memory, the app recovers instead of closing
 - Follows the phone's auto-rotate setting; landscape layout
 - Adaptive icon (no white box on the home screen or splash screen)
 

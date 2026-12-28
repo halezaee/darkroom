@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="dr-build" content="1798482340">
+<meta name="dr-build" content="1798482737">
 <meta name="dr-native" content="1">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#2A2A2C">
@@ -1785,7 +1785,7 @@ async function exportAll() {
 // Store "meta": { id, updated, count, thumbs[≤4 dataURL] } — light, for the list.
 // Store "data": { id, sel, view, photos:[{ name, blob (JPEG q0.92, long edge ≤2048), state }] }.
 let sessionDirty = false, draftId = null, dbP = null;
-const markDirty = () => { sessionDirty = true; };
+const markDirty = () => { sessionDirty = true; scheduleAutosave(); };
 const DRAFT_MAX = 2048;
 function db() {
   return dbP || (dbP = new Promise((res, rej) => {
@@ -1894,28 +1894,72 @@ async function openDraft(id) {
   try { data = await tx(['data'], 'readonly', t => reqP(t.objectStore('data').get(id))); } catch (e) { console.error(e); }
   if (!data || !data.photos || !data.photos.length) { toast('Could not open draft'); return; }
   closeSheet();
+  const r = await loadSession(data, 'Opening draft');
+  if (!r) { toast('Could not open draft'); return; }
+  draftId = id; sessionDirty = false; scheduleAutosave();
+  toast(r.failed ? `Draft opened — ${r.failed} photo${r.failed > 1 ? 's' : ''} missing` : 'Draft opened');
+}
+// Rebuilds the session from saved data ({ sel, view, photos:[{ name, blob, state }] }). Null when nothing could be opened.
+async function loadSession(data, label) {
   photos.splice(0); cur = null; rPhoto = null; state = newState();
   const n = data.photos.length; let failed = 0;
   for (let i = 0; i < n; i++) {
-    busy(true, `Opening draft ${i + 1} / ${n}…`);
+    busy(true, `${label} ${i + 1} / ${n}…`);
     const d = data.photos[i];
     try {
-      const p = await makePhoto(new File([d.blob], d.name + '.jpg', { type:'image/jpeg' }));
-      p.name = d.name; p.state = cloneState(d.state); photos.push(p); renderTile(p);
+      const p = await makePhoto(new File([d.blob], d.name + '.jpg', { type: d.blob.type || 'image/jpeg' }));
+      p.name = d.name; p.state = cloneState(d.state); if (!p.state.leak) p.state.leak = newLeak();
+      photos.push(p); renderTile(p);
     } catch (e) { failed++; console.error(e); }
   }
   busy(false);
   if (!photos.length) {
     view = 'single'; $('#stage').classList.remove('grid'); $('#view').classList.remove('on'); $('#empty').style.display = '';
-    buildGrid(); buildStrip(); buildTools(); refreshChrome(); toast('Could not open draft'); return;
+    buildGrid(); buildStrip(); buildTools(); refreshChrome(); return null;
   }
   $('#empty').style.display = 'none'; $('#view').classList.add('on');
   view = data.view === 'grid' || data.view === 'single' ? data.view : (photos.length > 1 ? 'grid' : 'single');
   select(photos[Math.min(data.sel || 0, photos.length - 1)]);
   applyView();
-  draftId = id; sessionDirty = false;
-  toast(failed ? `Draft opened — ${failed} photo${failed > 1 ? 's' : ''} missing` : 'Draft opened');
+  return { failed };
 }
+
+/* ---- Autosave: the open session is kept in IndexedDB ('data' store, id 'auto') a moment after every edit and
+   whenever the app goes to the background, so if Android closes the app the work is back on the next launch.
+   Photos are stored as their original files (full quality), not re-encoded. ---- */
+const AUTO_ID = 'auto', AUTO_MS = 1500;
+let autoT = 0, autoBusy = false, autoAgain = false, restoring = false;
+function scheduleAutosave() { if (restoring) return; clearTimeout(autoT); autoT = setTimeout(autosave, AUTO_MS); }
+async function autosave() {
+  clearTimeout(autoT); autoT = 0;
+  if (restoring) return;
+  if (autoBusy) { autoAgain = true; return; }
+  autoBusy = true;
+  try {
+    if (!photos.length) await tx(['data'], 'readwrite', t => { t.objectStore('data').delete(AUTO_ID); });
+    else {
+      const data = { id: AUTO_ID, saved: Date.now(), sel: Math.max(0, photos.indexOf(cur)), view, draftId, dirty: sessionDirty,
+        photos: photos.map(p => ({ name: p.name, blob: p.blob, state: cloneState(p.state) })) };
+      await tx(['data'], 'readwrite', t => { t.objectStore('data').put(data); });
+    }
+  } catch (e) { console.error('autosave', e); }
+  autoBusy = false;
+  if (autoAgain) { autoAgain = false; autosave(); }
+}
+async function restoreAutosave() {
+  let data = null;
+  try { data = await tx(['data'], 'readonly', t => reqP(t.objectStore('data').get(AUTO_ID))); } catch (e) { console.error(e); }
+  if (!data || !data.photos || !data.photos.length || photos.length) return;
+  restoring = true;
+  let r = null;
+  try { r = await loadSession(data, 'Restoring'); } catch (e) { console.error(e); busy(false); }
+  restoring = false;
+  if (!r) return;
+  draftId = data.draftId ?? null; sessionDirty = !!data.dirty;
+  toast('Picked up where you left off');
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && autoT) autosave(); });
+window.addEventListener('pagehide', () => { if (autoT) autosave(); });
 function openSheet() { $('#sheet').classList.add('on'); renderDrafts(); }
 function closeSheet() { $('#sheet').classList.remove('on'); }
 
@@ -1977,8 +2021,11 @@ function init() {
   ['pointerup','pointercancel','pointerleave'].forEach(ev => stage.addEventListener(ev, end));
   stage.addEventListener('contextmenu', e => e.preventDefault());
   window.addEventListener('resize', () => { fitCanvas(); updateMaskUI(); });
-  $('#view').addEventListener('webglcontextlost', e => { e.preventDefault(); toast('Graphics reset — re-import the photos'); });
+  // The phone dropped the graphics memory: save the session, reload, and the autosave brings it back.
+  $('#view').addEventListener('webglcontextlost', e => { e.preventDefault(); busy(true, 'Recovering…');
+    (async () => { if (photos.length) { restoring = false; await autosave(); } location.reload(); })(); });
   refreshChrome();
+  restoreAutosave();
 }
 init();
 </script>

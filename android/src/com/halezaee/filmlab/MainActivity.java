@@ -48,7 +48,7 @@ public class MainActivity extends Activity {
         s.setMediaPlaybackRequiresUserGesture(false); s.setUseWideViewPort(true); s.setLoadWithOverviewMode(true);
         s.setSupportZoom(false); s.setBuiltInZoomControls(false);
         web.addJavascriptInterface(new Bridge(), "Android");
-        web.setWebViewClient(new WebViewClient());
+        web.setWebViewClient(new Client());
         web.setWebChromeClient(new WebChromeClient() {
             @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
                 if (fileCallback != null) fileCallback.onReceiveValue(null);
@@ -63,12 +63,24 @@ public class MainActivity extends Activity {
         });
         if (Build.VERSION.SDK_INT <= 28 && checkSelfPermission("android.permission.WRITE_EXTERNAL_STORAGE") != 0)
             requestPermissions(new String[]{"android.permission.WRITE_EXTERNAL_STORAGE"}, REQ_PERM);
-        if (state != null) web.restoreState(state);
-        else loadPage();
+        loadPage();                                       // the page restores its own autosaved session
         new Thread(() -> {                                  // updates: page for next launch, APK offer now
             WebUpdate.check(getApplicationContext());
             AppUpdate.check(MainActivity.this);
         }).start();
+    }
+
+    /** If Android kills the page's renderer (usually low memory while editing big photos), rebuild the
+        WebView instead of letting the whole app close; the page then restores its autosaved session. */
+    private class Client extends WebViewClient {
+        @Override public boolean onRenderProcessGone(WebView v, android.webkit.RenderProcessGoneDetail d) {
+            if (v != web) return true;
+            android.view.ViewGroup parent = (android.view.ViewGroup) v.getParent();
+            if (parent != null) parent.removeView(v);
+            v.destroy(); web = null;
+            recreate();
+            return true;
+        }
     }
 
     /** Newest usable page: the one downloaded from GitHub when it is newer, else the bundled one.
@@ -179,8 +191,6 @@ public class MainActivity extends Activity {
     }
 
     @Override public void onBackPressed() { if (web != null && web.canGoBack()) web.goBack(); else finish(); }
-
-    @Override protected void onSaveInstanceState(Bundle b) { super.onSaveInstanceState(b); if (web != null) web.saveState(b); }
 
     @Override protected void onDestroy() { if (web != null) { web.destroy(); web = null; } super.onDestroy(); }
 }
