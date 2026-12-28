@@ -13,10 +13,16 @@ On-device film photo editor for Android. Everything runs on the phone in a WebGL
 - Follows the phone's auto-rotate setting; landscape layout
 - Adaptive icon (no white box on the home screen or splash screen)
 
+## Updates
+- Screen updates: on launch the app downloads `app/index.html` from this repo when its `dr-build` is newer (and its `dr-native` is supported) and uses it from the next launch. Push a new `app/index.html` with a higher `dr-build` to update every phone.
+- APK updates: `version.json` names the newest APK (`code` = versionCode). When it is higher than the installed app, the app offers to download it.
+
 ## Layout
 - `app/index.html`: the whole app (HTML, CSS, JS, GLSL)
 - `android/`: manifest, theme, adaptive icon and other resources
-- `tools/classes.dex`, `tools/build.sh`: the WebView shell and the APK build
+- `android/src/`: the WebView shell (MainActivity, WebUpdate, AppUpdate)
+- `tools/build.sh`: the APK build
+- `version.json`: the newest APK, for in-app update offers
 - `icon/`: icon source
 
 © Hale Irwin
