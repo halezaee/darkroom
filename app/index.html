@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="dr-build" content="1798523469">
+<meta name="dr-build" content="1798544625">
 <meta name="dr-native" content="1">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#2A2A2C">
@@ -387,6 +387,8 @@ const PRESETS = [
     p:{ brightness:0.84, contrast:-1.75, highlights:-0.7, shadows:1.4, temp:0.7, tint:0.56, saturation:-0.7, vibrance:0.35, clarity:-0.35, fade:3.4, glow:0.68, grain:0.85 }, split:{ shHue:270, shAmt:2.12, hiHue:340, hiAmt:2.55 } },
   { id:'C6', name:"Gotham", group:'Cinema',
     p:{ exposure:-0.7, brightness:-0.56, contrast:0.7, highlights:-0.7, shadows:-0.7, blacks:-1.05, temp:0.35, saturation:-0.84, clarity:0.35, glow:1.27, grain:2.55, vignette:3.4 }, split:{ shHue:15, shAmt:1.27, hiHue:22, hiAmt:3.82 } },
+  { id:'C7', name:"Bushland", group:'Cinema',
+    p:{ exposure:-0.7, contrast:1.3, highlights:-3, shadows:0.3, blacks:-0.5, temp:1.3, tint:0.6, saturation:-2, vibrance:0.6, skin:4.5, reds:2, greens:-4.5, clarity:1.4, grain:1.2, vignette:1.8, sharpen:1.5 }, split:{ shHue:188, shAmt:3, hiHue:36, hiAmt:2.4 } },
   // ---- FUJI
   { id:'J1', name:"Chrome Press", group:'Fuji',
     p:{ contrast:1.4, highlights:-0.7, shadows:-1.4, blacks:-0.7, temp:0.7, saturation:-2.1, vibrance:-0.7, clarity:0.7, fade:0.85, grain:1.7, vignette:1.7, sharpen:2.55 }, split:{ shHue:195, shAmt:2.55, hiHue:40, hiAmt:1.7 } },
@@ -487,6 +489,9 @@ const TOOLS = [
   { key:'tint',       label:'Tint',       min:-B, max:B, icon:'<path d="M12 3c3 4 6 7 6 11a6 6 0 0 1-12 0c0-4 3-7 6-11z"/>' },
   { key:'saturation', label:'Saturation', min:-B, max:B, icon:'<circle cx="9" cy="10" r="5"/><circle cx="15" cy="10" r="5"/><circle cx="12" cy="15" r="5"/>' },
   { key:'vibrance',   label:'Vibrance',   min:-B, max:B, icon:'<path d="M12 4l8 15H4z"/>' },
+  { key:'skin',       label:'Skin',       min:-B, max:B, icon:'<circle cx="12" cy="9" r="4"/><path d="M5 20c1-4 4-6 7-6s6 2 7 6"/>' },
+  { key:'reds',       label:'Reds',       min:-B, max:B, icon:'<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="3.5" fill="#ececec"/>' },
+  { key:'greens',     label:'Greens',     min:-B, max:B, icon:'<path d="M12 21V10"/><path d="M12 12c-5 0-7-4-7-8 5 0 7 3 7 8zM12 14c4 0 7-3 7-7-4 0-7 2-7 7z"/>' },
   { key:'fade',       label:'Fade',       min:0,  max:U, icon:'<circle cx="12" cy="12" r="8" stroke-dasharray="2 2.5"/>' },
   { key:'glow',       label:'Glow',       min:0,  max:U, icon:'<circle cx="12" cy="12" r="3" fill="#ececec"/><circle cx="12" cy="12" r="6.5" stroke-opacity=".6"/><circle cx="12" cy="12" r="9.5" stroke-opacity=".3"/>' },
   { key:'clarity',    label:'Clarity',    min:-B, max:B, icon:'<path d="M12 3l8 9-8 9-8-9z"/>' },
@@ -600,7 +605,7 @@ uniform vec2 u_px, u_full; uniform vec4 u_tile;
 uniform float u_sharpR, u_grainN, u_seed, u_W;
 uniform mat3 u_wb;
 uniform float u_exposure,u_brightness,u_brilliance,u_contrast,u_highlights,u_shadows,u_blacks,
-              u_temp,u_tint,u_saturation,u_vibrance,u_fade,u_glow,u_clarity,u_sharpen,u_grain,u_vignette;
+              u_temp,u_tint,u_saturation,u_vibrance,u_skin,u_reds,u_greens,u_fade,u_glow,u_clarity,u_sharpen,u_grain,u_vignette;
 uniform vec3 u_shTint,u_hiTint,u_lift,u_gain;
 // light leak: amount 0..1, edge (0 left,1 right,2 top,3 bottom), position along the edge, width; colour ramp
 uniform float u_leak, u_leakE, u_leakP, u_leakW; uniform vec3 u_leakC0, u_leakC1, u_leakC2;
@@ -639,6 +644,7 @@ float vnoise(vec2 p){ // soft value noise, -0.5..0.5
   float a = hash12(i), b = hash12(i + vec2(1.0, 0.0)), c = hash12(i + vec2(0.0, 1.0)), d = hash12(i + vec2(1.0, 1.0));
   return mix(mix(a, b, f.x), mix(c, d, f.x), f.y) - 0.5;
 }
+float hd(float a, float b){ float d = a - b; return d - 6.2831853*floor((d + 3.14159265)/6.2831853); }
 float ign(vec2 p){ return fract(52.9829189*fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 float lumAt(vec2 uv){ return cbrt(luma(dec(texture2D(u_img, uv).rgb))); }
 void main(){
@@ -746,10 +752,32 @@ void main(){
     sat *= 1.0 + u_vibrance*1.15*low*(1.0 - 0.7*skin)*edge;
   } else if (u_vibrance < 0.0) sat *= max(1.0 + u_vibrance*(0.6 + 0.4*smoothstep(0.0, 0.2, C)), 0.0);
   lab.yz *= sat;
+  // colour bands (OKLab hue): reds ~26°, greens ~135°; chroma-gated so greys stay grey
+  if (u_reds != 0.0 || u_greens != 0.0) {
+    float Cb = length(lab.yz), hb = atan(lab.z, lab.y), cg = smoothstep(0.01, 0.05, Cb);
+    float wr = exp(-0.5*sq(hd(hb, 0.45)/0.32))*cg, wg = exp(-0.5*sq(hd(hb, 2.35)/0.55))*cg;
+    lab.yz *= max(1.0 + 0.55*u_reds*wr + 0.6*u_greens*wg, 0.0);
+    lab.x *= 1.0 + 0.10*u_greens*wg*step(u_greens, 0.0) + 0.04*u_greens*wg*step(0.0, u_greens);
+    if (u_greens < 0.0) {                              // muted greens drift toward olive
+      float dh = hd(1.75, hb)*0.45*(-u_greens)*wg; float cs = cos(dh), sn = sin(dh);
+      lab.yz = vec2(lab.y*cs - lab.z*sn, lab.y*sn + lab.z*cs);
+    }
+  }
   // split tone: OKLab a/b offsets, luminance kept
   float Ls = clamp(lab.x, 0.0, 1.0);
   lab.yz += u_shTint.xy*sq(1.0 - Ls)*(0.35 + 0.65*smoothstep(0.0, 0.18, Ls))
           + u_hiTint.xy*Ls*Ls*(1.0 - 0.6*smoothstep(0.92, 1.0, Ls));
+  // skin: warm, even skin tones (applied after split tone so a cool grade can't turn faces grey)
+  if (u_skin != 0.0) {
+    float Cs = length(lab.yz), hs = atan(lab.z, lab.y);
+    float wsk = exp(-0.5*sq(hd(hs, 0.95)/0.38))*smoothstep(0.006, 0.03, Cs)*(1.0 - smoothstep(0.17, 0.26, Cs))
+              *smoothstep(0.25, 0.45, lab.x)*(1.0 - smoothstep(0.9, 0.98, lab.x));
+    float k = u_skin*wsk;
+    if (k > 0.0) { float dh = hd(0.95, hs)*0.5*k; float cs = cos(dh), sn = sin(dh);
+      lab.yz = vec2(lab.y*cs - lab.z*sn, lab.y*sn + lab.z*cs); }   // pull toward an even peach hue
+    lab.yz = lab.yz*(1.0 + 0.3*k) + vec2(0.014, 0.020)*k;      // richer and warmer (or paler when negative)
+    lab.x += 0.025*k*(1.0 - lab.x);
+  }
   vec3 cl = fromLab(lab);
   // soft gamut compression toward grey (no clipping / posterising)
   float gy = clamp(luma(cl), 0.0, 1.0);
@@ -1105,7 +1133,7 @@ function buildParams({ original=false, st=state, presetId=st.preset, strength=nu
   const pr = presetById(presetId);
   const s = pr ? (strength != null ? strength : (st.strength[pr.id] ?? 12)) / 12 : 0;
   PARAM_KEYS.forEach(k => {
-    const v = (withTools ? st.tools[k] : 0) + (pr && pr.p[k] ? pr.p[k] * s : 0);
+    const v = (withTools ? (st.tools[k] || 0) : 0) + (pr && pr.p[k] ? pr.p[k] * s : 0);
     P[k] = v / toolMax[k];
   });
   if (pr) {
@@ -1265,7 +1293,7 @@ function onFilterTap(id) {
 function toolActive(t) {
   if (t.key === 'leak') return leakOn();
   if (t.key === 'split') return (state.split.shHue != null && state.split.shAmt > 0) || (state.split.hiHue != null && state.split.hiAmt > 0);
-  return state.tools[t.key] !== 0;
+  return !!state.tools[t.key];
 }
 function buildTools() {
   const el = $('#tools'); el.innerHTML = '';
@@ -1300,7 +1328,7 @@ function sliderPanel({ title, min, max, step, value, bipolar, onInput, onCancel,
   a.querySelector('.ok').onclick = closeAdj;
 }
 function openTool(t) {
-  const snap = state.tools[t.key];
+  const snap = state.tools[t.key] || 0;
   sliderPanel({ title:t.label, min:t.min, max:t.max, step:0.1, value:snap, bipolar:t.min < 0,
     onInput: v => state.tools[t.key] = v,
     onCancel: () => state.tools[t.key] = snap,
